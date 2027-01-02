@@ -1,372 +1,48 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>灵眸知境 · AI 盲人辅助导航控制台</title>
-<link rel="stylesheet" href="static/presentation.css">
-<link rel="stylesheet" href="static/monitor.css">
+<title>qingyuan687 — Embedded Systems & Computer Vision Developer</title>
+<meta name="description" content="Personal developer portfolio of qingyuan687, a third-year undergraduate working on embedded systems, computer vision, and smart glasses for visually impaired users.">
+<style>
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:820px;margin:0 auto;padding:48px 20px;line-height:1.65;color:#1a1a1a;background:#fafafa}
+h1{font-size:2rem;margin-bottom:.2em}h2{margin-top:2em;border-bottom:1px solid #ddd;padding-bottom:.3em}
+.tag{display:inline-block;background:#e8eefc;color:#234;padding:2px 10px;border-radius:999px;margin:2px;font-size:.9em}
+a{color:#0969da} .muted{color:#666} ul{padding-left:1.2em}
+.card{background:#fff;border:1px solid #e2e2e2;border-radius:12px;padding:16px 20px;margin:12px 0}
+</style>
 </head>
 <body>
-<div class="bg-ambient" aria-hidden="true"></div>
+<h1>Hi, I'm qingyuan687 👋</h1>
+<p class="muted">Third-year undergraduate student · Embedded systems &amp; computer vision developer</p>
+<p>I build software and hardware that helps people. My main project is a pair of <strong>smart glasses for visually impaired users</strong>: an ESP32-S3 streams camera frames to a server running YOLO models for tactile-paving detection, traffic-light recognition, and object finding, with real-time voice guidance in Chinese.</p>
 
-<header class="topbar">
-  <div class="bar">
-    <div class="brand">
-      <span class="brand-mark" aria-hidden="true"><i class="eye"></i></span>
-      <div class="brand-text">
-        <span class="brand-title">灵眸知境 <small>LuminaGuide AI</small></span>
-        <span class="brand-sub">面向视障群体的多模态具身智能导盲系统</span>
-      </div>
-    </div>
+<h2>Tech I work with</h2>
+<p>
+<span class="tag">Python</span><span class="tag">C / C++</span><span class="tag">ESP32-S3</span><span class="tag">STM32</span><span class="tag">YOLO / ONNX Runtime</span><span class="tag">FastAPI</span><span class="tag">WebSocket</span><span class="tag">Linux servers</span><span class="tag">Git / GitHub</span>
+</p>
 
-    <nav aria-label="监控台分区">
-      <a href="#liveView">实时感知</a>
-      <a href="#testReview">测评回放</a>
-      <a href="#wearPose">姿态遥测</a>
-    </nav>
-
-    <div class="topbar-actions">
-      <div class="links">
-        <span id="camStatus" class="badge wait">视频连接中</span>
-        <span id="asrStatus" class="badge wait">语音连接中</span>
-      </div>
-      <button id="btnReconnect" class="btn-ghost" title="重连音视频通道">重连链路</button>
-      <button id="present" class="btn-primary-outline">全屏演示</button>
-    </div>
-  </div>
-</header>
-
-<main>
-  <!-- 顶部答辩关键指标 + 模式状态条 -->
-  <section class="hero-bar" aria-label="系统核心状态与关键指标">
-    <div class="kpi-strip">
-      <div class="kpi-card kpi-mode is-standby" id="kpiModeCard">
-        <span class="kpi-label">当前系统模式</span>
-        <strong id="kpiMode" class="kpi-value">等待导航</strong>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">视觉帧率</span>
-        <strong id="fps" class="kpi-value mono">— FPS</strong>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">帧传输间隔</span>
-        <strong id="kpiLatency" class="kpi-value mono">— ms</strong>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">眼镜硬件链路</span>
-        <strong id="kpiLink" class="kpi-value"><span class="badge wait">检测中</span></strong>
-      </div>
-    </div>
-
-    <div class="pipeline" id="modePipeline" aria-label="AI 引擎工作模式">
-      <span class="pipe-pill" data-modes="待机,对话">多模态问答</span>
-      <span class="pipe-pill" data-modes="沿盲道行进,寻找斑马线,寻找下一段盲道,重新定位">盲道导航</span>
-      <span class="pipe-pill" data-modes="通过斑马线,等待信号灯">过马路辅助</span>
-      <span class="pipe-pill" data-modes="识别信号灯">红绿灯识别</span>
-      <span class="pipe-pill" data-modes="寻物">寻物与抓取</span>
-    </div>
-  </section>
-
-  <!-- 主视窗 + 右侧边栏（语音与记录） -->
-  <div class="grid" id="liveView">
-    <section class="module feed">
-      <div class="head">
-        <div class="head-title">
-          <span class="live-dot" id="liveDot" aria-hidden="true"></span>
-          <h2>眼镜第一视角实时感知</h2>
-          <span class="tag-chip">ESP32-S3 Sense · VGA</span>
-        </div>
-        <div class="head-meta">
-          <span class="tag-chip mono">YOLO-Seg · YOLOE · MediaPipe</span>
-        </div>
-      </div>
-
-      <div class="stage">
-        <div class="hud-corners" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-        <div class="hud-tag-tl" aria-hidden="true">OPTICAL STREAM · CH01</div>
-        <div class="hud-tag-tr" id="hudCvTag" aria-hidden="true">IDLE · STANDBY</div>
-        <div class="waiting">
-          <canvas id="optics" aria-label="眼镜三维点云预览"></canvas>
-          <div class="wait-info">
-            <span id="waitBadge" class="badge wait">连接中</span>
-            <strong id="frameState">等待眼镜连接…</strong>
-            <small>请确认 ESP32-S3 Sense 已上电并接入同一 Wi-Fi · 支持实时视觉叠加与语音引导</small>
-          </div>
-        </div>
-        <canvas id="canvas" aria-label="眼镜实时画面"></canvas>
-      </div>
-
-      <div class="guidance">
-        <div class="guide-icon" aria-hidden="true"><i class="arrow"></i></div>
-        <div class="guide-content">
-          <h3>最近导航决策与语音引导</h3>
-          <button id="lastGuideButton" title="点击定位触发画面"><span id="lastGuide" aria-live="polite">暂无提示</span></button>
-        </div>
-        <div class="guide-right">
-          <span class="phase-label">当前状态</span>
-          <span id="phase" class="phase-pill is-standby">等待导航</span>
-        </div>
-      </div>
-    </section>
-
-    <aside class="side-rail">
-      <section class="module chat">
-        <div class="head">
-          <div class="head-title">
-            <h2>语音交互与记录</h2>
-          </div>
-          <button id="btnClear" class="btn-subtle">清空</button>
-        </div>
-
-        <div class="chat-body">
-          <div class="live">
-            <div class="live-head">
-              <h3>
-                <span class="wave-bars" id="waveBars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-                实时转写
-              </h3>
-              <span class="model-chip">Paraformer-v2</span>
-            </div>
-            <div class="partial" id="partial">等待音频…</div>
-          </div>
-
-          <div class="finals">
-            <div class="finals-head">
-              <h3>对话与指令流</h3>
-              <span class="model-chip">Qwen3-Omni · 视觉导航</span>
-            </div>
-            <ul id="finalList"></ul>
-            <div id="chatContainer" role="log" aria-label="对话记录"></div>
-          </div>
-
-          <div class="cmd-cheat" aria-label="常用语音口令">
-            <span class="cmd-title">语音口令</span>
-            <div class="cmd-list">
-              <span title="启动盲道分割与避障引导">开始导航</span>
-              <span title="启动斑马线对齐过街引导">开始过马路</span>
-              <span title="启动红绿灯状态识别">检测红绿灯</span>
-              <span title="启动 YOLOE 开放词汇寻物与手部引导">找一下水杯</span>
-              <span title="结束寻物并恢复先前导航">找到了</span>
-              <span class="cmd-stop" title="热词急停：打断当前语音播报并复位">停下</span>
-            </div>
-          </div>
-        </div>
-      </section>
-    </aside>
-  </div>
-
-  <!-- 助行测评与回放（窄屏时排在画面与语音记录之后、遥测之前） -->
-  <section id="testReview" class="module review">
-    <div class="head">
-      <div class="head-title">
-        <h2>助行测试记录与事件回放</h2>
-        <span class="tag-chip">SQLite 时序采样</span>
-      </div>
-      <div class="head-meta">
-        <button id="toggleTest" class="primary" disabled>开始测试</button>
-      </div>
-    </div>
-
-    <div class="review-body">
-      <div class="diagnosis-bar">
-        <div class="diagnosis">
-          <span class="diag-tag">链路自检</span>
-          <span id="diagnosis">正在读取…</span>
-        </div>
-        <p id="monitorStatus" role="status"></p>
-      </div>
-
-      <div class="review-toolbar">
-        <div class="tool-group">
-          <label for="liveDecision">实时导航决策</label>
-          <select id="liveDecision" aria-label="最近导航决策"></select>
-          <button id="inspect" class="btn-ghost">查看触发帧</button>
-        </div>
-        <div class="tool-group">
-          <label for="sessions">历史测试场次</label>
-          <select id="sessions"><option value="">暂无记录</option></select>
-          <button id="exportReport" class="btn-ghost" disabled>导出 CSV</button>
-        </div>
-      </div>
-
-      <div class="review-columns">
-        <div class="replay-pane">
-          <div class="pane-head">
-            <h3 id="frameTitle">测试采样画面</h3>
-            <output id="position" class="time-pill mono">0.0 秒</output>
-          </div>
-          <div class="replay-screen">
-            <img id="reviewFrame" hidden alt="选中时刻的采样画面">
-            <span id="noFrame">暂无采样画面</span>
-          </div>
-          <div class="play-controls">
-            <button id="play" class="btn-ghost" disabled>播放</button>
-            <input type="range" id="seek" aria-label="回放位置" disabled min="0" max="0" value="0">
-          </div>
-        </div>
-
-        <div class="timeline-pane">
-          <div class="pane-head">
-            <h3>事件时间轴</h3>
-            <p id="counts" class="counts-bar"></p>
-          </div>
-          <div id="timeline"></div>
-          <div class="mark-form">
-            <label for="markType" class="sr-only">观察标记类型</label>
-            <select id="markType">
-              <option>提示太晚</option>
-              <option>重复提醒</option>
-              <option>漏提醒</option>
-              <option>人工介入</option>
-              <option>体验者反馈</option>
-            </select>
-            <input id="observation" maxlength="500" placeholder="输入观察备注或体验者反馈…" aria-label="观察备注或体验反馈">
-            <button id="addMark" disabled>记录标记</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- 佩戴姿态遥测（收在最末，不抢主画面） -->
-  <section class="module pose" id="wearPose">
-    <div class="head">
-      <div class="head-title">
-        <h2>佩戴姿态与六轴遥测</h2>
-        <span class="tag-chip mono">ICM42688 · 50Hz</span>
-      </div>
-      <div class="head-meta">
-        <button id="btn_zero" class="btn-ghost btn-sm" title="将当前佩戴角度设为零点">姿态归零</button>
-        <button id="btn_reset" class="btn-ghost btn-sm" title="重置零偏与参考角">重置参考</button>
-        <span class="badge wait" id="imu_ws_state">姿态连接中</span>
-      </div>
-    </div>
-    <div class="imu-row">
-      <div id="imu_view"></div>
-      <div id="imu_hud"></div>
-    </div>
-  </section>
-</main>
-
-<div class="hidden-controls">
-  <button id="btn_bias_now"></button>
-  <input id="auto_rezero" type="checkbox" checked /><input id="auto_bias" type="checkbox" checked />
-  <input id="use_proj" type="checkbox" checked /><input id="freeze_still" type="checkbox" checked />
-  <select id="medn"><option>3</option><option selected>5</option><option>7</option></select>
-  <select id="ang_ema"><option value="0">0</option><option value="0.15" selected>0.15</option><option value="0.30">0.30</option><option value="0.5">0.5</option></select>
-  <select id="grav_beta"><option value="0.95">0.95</option><option value="0.97">0.97</option><option value="0.98" selected>0.98</option><option value="0.99">0.99</option></select>
-  <select id="yaw_db"><option value="0.05">0.05</option><option value="0.08" selected>0.08</option><option value="0.15">0.15</option><option value="0.30">0.30</option></select>
-  <select id="still_w"><option value="0.4" selected>0.4</option><option value="0.6">0.6</option><option value="1.0">1.0</option></select>
-  <select id="yaw_leak"><option value="0">0</option><option value="0.1">0.1</option><option value="0.2" selected>0.2</option><option value="0.5">0.5</option></select>
-  <input id="roll_sl" type="range"><span id="roll_val"></span>
-  <input id="pitch_sl" type="range"><span id="pitch_val"></span>
-  <input id="yaw_sl" type="range"><span id="yaw_val"></span>
-  <input id="gx_sl" type="range"><span id="gx_val"></span>
-  <input id="gy_sl" type="range"><span id="gy_val"></span>
-  <input id="gz_sl" type="range"><span id="gz_val"></span>
-  <input id="ax_sl" type="range"><span id="ax_val"></span>
-  <input id="ay_sl" type="range"><span id="ay_val"></span>
-  <input id="az_sl" type="range"><span id="az_val"></span>
+<h2>Projects</h2>
+<div class="card">
+<h3>Smart Glasses for the Visually Impaired （灵眸知境）</h3>
+<p>ESP32-S3 camera glasses + dual-server backend (vision inference and voice services). Detects blind paths, traffic lights, and everyday objects, then speaks guidance through pre-recorded prompts and streaming speech synthesis. Includes a live monitoring console.</p>
+<p><a href="console/">Open the live console demo →</a></p>
+</div>
+<div class="card">
+<h3>STM32 Voice Desk Pet</h3>
+<p>A small desktop companion robot on STM32 with fixed voice commands.</p>
+</div>
+<div class="card">
+<h3>Line-Tracking Car</h3>
+<p>51-MCU line-tracking car, school competition award winner. Currently preparing for the national smart-car competition （曲径通幽 group).</p>
 </div>
 
-<!-- three.js importmap -->
-<script type="importmap">{
-  "imports": { "three": "static/vendor/three/build/three.module.js" }
-}</script>
-
-<!-- 主脚本 -->
-<script type="module" src="static/main.js"></script>
-<script type="module" src="static/monitor.js"></script>
-<script>
-const present = document.querySelector('#present');
-if (!document.fullscreenEnabled) present.hidden = true;
-present.onclick = async () => {
-  try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await document.documentElement.requestFullscreen();
-  } catch { present.textContent = '请按 F11 全屏'; }
-};
-document.addEventListener('fullscreenchange', () => {
-  present.textContent = document.fullscreenElement ? '退出全屏' : '全屏演示';
-});
-
-// 同步 #phase 与 #diagnosis -> #kpiMode、#modePipeline、#hudCvTag、#liveDot、#kpiLink
-const phaseEl = document.getElementById('phase');
-const kpiMode = document.getElementById('kpiMode');
-const kpiModeCard = document.getElementById('kpiModeCard');
-const diagEl = document.getElementById('diagnosis');
-const kpiLink = document.getElementById('kpiLink');
-const hudCvTag = document.getElementById('hudCvTag');
-const liveDot = document.getElementById('liveDot');
-const pipePills = [...document.querySelectorAll('#modePipeline .pipe-pill')];
-
-function syncStatusAndMode() {
-  const diag = diagEl?.textContent || '';
-  const connected = diag.includes('眼镜已连接');
-  const displaying = connected && diag.includes('浏览器正在显示');
-  const disconnected = diag.includes('眼镜未连接');
-
-  // 1) 顶部硬件链路三色状态（绿=正常 / 黄=等待 / 红=断开）
-  const linkBadge = kpiLink?.querySelector('.badge');
-  if (linkBadge) {
-    if (displaying) {
-      linkBadge.className = 'badge ok';
-      linkBadge.textContent = '在线推流';
-    } else if (connected) {
-      linkBadge.className = 'badge wait';
-      linkBadge.textContent = '已连待帧';
-    } else if (disconnected) {
-      linkBadge.className = 'badge err';
-      linkBadge.textContent = '未连接';
-    } else {
-      linkBadge.className = 'badge wait';
-      linkBadge.textContent = '检测中';
-    }
-  }
-
-  // 2) 模式指示条：未连接/等待导航时不假亮“多模态问答”
-  const txt = (phaseEl?.textContent || '').trim() || '等待导航';
-  if (kpiMode) kpiMode.textContent = txt;
-  const isStandby = !connected || txt === '等待导航' || txt === '阶段未采集';
-  kpiModeCard?.classList.toggle('is-standby', isStandby);
-  phaseEl?.classList.toggle('is-standby', isStandby);
-
-  let activeLabel = '';
-  for (const pill of pipePills) {
-    const modes = (pill.dataset.modes || '').split(',').map(s => s.trim());
-    const hit = connected && modes.includes(txt);
-    pill.classList.toggle('is-active', hit);
-    if (hit) activeLabel = pill.textContent.trim();
-  }
-
-  // 3) 视频右上角角标 & 呼吸灯状态
-  if (hudCvTag) {
-    if (!connected) {
-      hudCvTag.textContent = 'IDLE · STANDBY';
-      hudCvTag.dataset.state = 'standby';
-    } else if (txt === '待机' || txt === '对话') {
-      hudCvTag.textContent = displaying ? 'PREVIEW · OMNI READY' : 'LINKED · NO FRAME';
-      hudCvTag.dataset.state = displaying ? 'preview' : 'standby';
-    } else if (activeLabel) {
-      hudCvTag.textContent = 'CV OVERLAY ACTIVE';
-      hudCvTag.dataset.state = 'active';
-    } else {
-      hudCvTag.textContent = 'STREAM STANDBY';
-      hudCvTag.dataset.state = 'standby';
-    }
-  }
-  if (liveDot) {
-    liveDot.dataset.state = displaying ? 'ok' : (disconnected ? 'err' : 'wait');
-  }
-}
-
-if (phaseEl) new MutationObserver(syncStatusAndMode).observe(phaseEl, { childList: true, characterData: true, subtree: true });
-if (diagEl) new MutationObserver(syncStatusAndMode).observe(diagEl, { childList: true, characterData: true, subtree: true });
-syncStatusAndMode();
-</script>
-<script type="module" src="static/optics.js"></script>
-<!-- server-copy adaptation: /health service badge, see console/ADAPTATION.md -->
-<script src="static/console-health.js" defer></script>
+<h2>Find me</h2>
+<ul>
+<li>GitHub: <a href="https://github.com/qingyuan687">github.com/qingyuan687</a></li>
+<li>Email: qingyuan5581@gmail.com</li>
+</ul>
+<p class="muted">This is my personal, non-commercial developer homepage.</p>
 </body>
 </html>
